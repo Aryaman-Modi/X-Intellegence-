@@ -3,6 +3,7 @@ services:
     name: x-claim-intel
     runtime: docker
     plan: free
+    region: singapore
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
