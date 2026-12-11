@@ -133,7 +133,8 @@ def analyze_topic(slug: str, limit: int | None = None, regroup: bool = False, re
         topic.summary = topic_summary(s, topic) or topic.summary
     from . import llm
     llm.flush_cache()
-    print(f"[{slug}] done")
+    print(f"[{slug}] done (NLI pairs: {local.stats['fast']} screened by the small model, "
+          f"{local.stats['precise']} re-checked by the base model)")
 
 
 def _refine(topic_id: int) -> None:

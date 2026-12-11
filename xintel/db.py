@@ -1,6 +1,7 @@
 """Database schema (SQLAlchemy 2). Works on SQLite locally and Postgres (Neon) in the cloud."""
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -131,7 +132,13 @@ class LLMCache(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-_connect_args = {"check_same_thread": False, "timeout": 2} if config.DATABASE_URL.startswith("sqlite") else {}
+if config.DATABASE_URL.startswith("sqlite"):
+    _connect_args = {"check_same_thread": False, "timeout": 2}
+elif os.getenv("DATABASE_URL_UNPOOLED"):
+    # direct connection: allow transactions to stay open during long local NLI / Gemini steps
+    _connect_args = {"options": "-c idle_in_transaction_session_timeout=0"}
+else:
+    _connect_args = {}
 engine = create_engine(config.DATABASE_URL, connect_args=_connect_args, pool_pre_ping=True, future=True)
 
 if config.DATABASE_URL.startswith("sqlite"):

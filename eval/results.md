@@ -1,6 +1,6 @@
 # Accuracy results
 
-Run 2026-12-12 00:04 on `gold.jsonl` (37 hand-labelled posts: {'atm': 5, 'e20': 13, 'upi': 10, 'evm': 9}; languages {'en': 22, 'hi': 7, 'hinglish': 8}).
+Run 2026-12-12 00:46 on `gold.jsonl` (37 hand-labelled posts: {'atm': 5, 'e20': 13, 'upi': 10, 'evm': 9}; languages {'en': 22, 'hi': 7, 'hinglish': 8}).
 
 | Metric | Score |
 |---|---|

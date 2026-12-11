@@ -47,7 +47,8 @@ Use `--query "..."` (repeatable) to try search terms without editing the config.
 4. **After 14 days:** run `python -m xintel teardown --yes` (this drops all data), then delete the Render service and the Neon project.
 
 ## Collection method
-- **Source:** X's own web search, in a real Chromium window logged in with your own account (`xintel login`). You type your credentials yourself; the code only waits for the session cookie. The collector does not scrape HTML. It listens to the `SearchTimeline` GraphQL responses the page itself receives, so ids, timestamps, authors and like/repost/reply/quote/view counts are exact.
+- **Source:** X's own web search, in a real browser window (Edge, else Chrome or Chromium) logged in with your own account (`xintel login`). You type your credentials yourself; the code only waits for the session cookie.
+- **Reading posts:** the collector reads the tweet cards the page renders: the status link gives the id and handle, the text block gives the text and X's language tag, and the action-bar labels give reply, repost, like and view counts. The post time comes from the `<time>` tag, or else from the tweet id itself (X ids encode the exact posting time). If X sends a `SearchTimeline` API payload, it is parsed too. X dropped that payload and its `data-testid` markers in late 2026, so the card reader is the main path. Reposts and posts X tags as other languages (Malayalam, Tamil, …) are skipped. Quote counts are not shown on cards, so they are stored as 0.
 - **Queries:** each topic has 6–7 queries in English, Hindi (Devanagari) and Hinglish, with `-filter:retweets`. Each query runs on both the **Top** and **Latest** tabs. The collector scrolls until it has `--per-query` posts or stops finding new ones, with random pauses between scrolls.
 - **No duplicates:** the tweet id is the primary key and (topic, post) is unique. A re-run refreshes engagement counts and never adds rows twice.
 - **Fallback:** `xintel import --topic <slug> posts.json|csv` loads posts from any other source using the same fields.
@@ -57,7 +58,7 @@ The pipeline is **hybrid** so that volume never depends on Gemini's rate limits.
 
 | Work | Who does it | Calls |
 |---|---|---|
-| Language, embedding, sentiment, claim match, stance, evidence quote | local: `multilingual-e5-base` embeddings + `mDeBERTa-v3 XNLI` multilingual NLI + rules | 0 Gemini calls per post |
+| Language, embedding, sentiment, claim match, stance, evidence quote | local: `multilingual-e5-base` embeddings + an NLI cascade (`multilingual-MiniLMv2` screens every pair, `mDeBERTa-v3-base XNLI` re-checks the unsure ones) + rules | 0 Gemini calls per post |
 | Naming a newly found claim cluster | Gemini `gemini-3.1-flash-lite` | 1 call per 8 new clusters |
 | Re-reading the highest-impact or uncertain posts | Gemini `gemini-3.1-flash-lite` | `GEMINI_REFINE_BUDGET` posts per run (default 30, 10 per call) |
 | Claim-group title, summary, risk, human-verification flag, entities | Gemini `gemini-3.8-flash` | the `GEMINI_SUMMARY_GROUPS` biggest groups (default 15), 6 per call, only when a group changed |
@@ -68,8 +69,8 @@ If one model's quota runs out, the call falls back to the other model. If both f
 1. **Local per-post work:**
    - **Language:** a script and word-list heuristic (Devanagari → Hindi; common romanised-Hindi words → Hinglish).
    - **Embedding:** the post text with multilingual e5, which puts translations near each other.
-   - **Sentiment:** zero-shot classification with the NLI model.
-2. **Match to known claims:** known claims are the topic's existing groups plus the claim hints in `topics.yaml`. For the 3 nearest claims (cosine ≥ `CAND_MIN`), the NLI model reads (post, claim sentence):
+   - **Sentiment:** zero-shot classification with the small NLI model.
+2. **Match to known claims:** known claims are the topic's existing groups plus the claim hints in `topics.yaml`. For the 3 nearest claims (cosine ≥ `CAND_MIN`), NLI reads (post, claim) and (post, "It is false that claim"). The small model scores every pair; pairs it scores between 0.10 and 0.90 are re-scored by the base model. On the gold set this gives the same scores as the base model alone, at about a third of the CPU time. The result:
    - entailment → member, stance **supports**
    - contradiction → member, stance **denies**
    - very similar but neither → member, stance **neutral**
@@ -109,7 +110,8 @@ If one model's quota runs out, the call falls back to the other model. If both f
 ## Code map
 | Path | What |
 |---|---|
-| `xintel/collector/x_playwright.py` | login and search through Playwright, GraphQL tweet parser |
+| `xintel/collector/x_playwright.py` | login and search through Playwright; tweet-card reader plus GraphQL parser |
+| `xintel/pipeline/local.py` | local embeddings, NLI cascade, sentiment, evidence sentence |
 | `xintel/collector/store.py` | upsert, import/export, topic sync |
 | `xintel/pipeline/` | `extract`, `grouping`, `rollup`, `textutil` (language, quote check), `llm` (Gemini, cache, rate limit), `run` |
 | `xintel/web/` | FastAPI app, Jinja templates, Chart.js |
@@ -120,7 +122,7 @@ If one model's quota runs out, the call falls back to the other model. If both f
 ## Limitations
 - X search returns a sample, not every post. Volumes reflect search ranking and how far the collector scrolled, and old posts are under-represented.
 - Collection uses a personal X session through the web UI. X can rate-limit the account or change its GraphQL format; the parser walks the payload generically to reduce breakage. This may conflict with X's terms; use a low volume.
-- Local models need about 1.5 GB of disk and run on the CPU (about 1–2 s per 10 posts). The NLI model is weaker on Hinglish than on English or Hindi, which is why Gemini re-reads uncertain posts.
+- Local models need about 2 GB of disk and run on the CPU. On the laptop used here, about 400 posts take 15–25 minutes to analyse. The NLI models are weaker on Hinglish than on English or Hindi, which is why unsure pairs go to the larger model and Gemini re-reads the highest-impact posts.
 - Gemini calls are budgeted and cached; with the free tier a run makes roughly 5–15 calls per topic.
 - Stance, risk and grouping are model judgements. Grouping thresholds were tuned on the small gold set; borderline claims can be split or merged.
 - The coordination signal is text similarity only. Shared news headlines also look identical.
