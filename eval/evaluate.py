@@ -54,14 +54,20 @@ def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True)
     from xintel.db import Analysis, Topic, init_db, session_scope
     from xintel.pipeline.run import analyze_topic
 
+    import yaml
     init_db()
+    cfg = yaml.safe_load((ROOT / "config" / "topics.yaml").read_text(encoding="utf-8"))
+    real = {"e20": "e20-petrol", "upi": "upi-charges", "evm": "evm-voting"}  # atm: new topic, no hints
     names = {"atm": "ATM rumours", "e20": "E20 Petrol", "upi": "UPI Charges", "evm": "EVM and Voting"}
     t0 = datetime(2026, 1, 1, 9, 0)
     for topic in sorted({g["topic"] for g in gold}):
         slug = f"eval-{topic}"
+        c = cfg.get(real.get(topic, ""), {})
         with session_scope() as s:
             if not s.scalar(select(Topic).where(Topic.slug == slug)):
-                s.add(Topic(slug=slug, name=names.get(topic, topic), description=f"Evaluation set: {names.get(topic, topic)}"))
+                s.add(Topic(slug=slug, name=names.get(topic, topic),
+                            description=c.get("description", f"Claims about {names.get(topic, topic)} in India."),
+                            claim_hints=c.get("claim_hints", [])))
         posts = []
         for i, g in enumerate([g for g in gold if g["topic"] == topic]):
             posts.append({"id": g["id"], "text": g["text"], "author_handle": g["author"], "author_name": g["author"],
@@ -70,9 +76,12 @@ def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True)
         upsert_posts(slug, posts, "eval")
         analyze_topic(slug, regroup=fresh)
 
+    from xintel.db import LLMCache
     with session_scope() as s:
         an = {a.post_id: a for a in s.execute(select(Analysis)).scalars()}
         res = {pid: (a.language, a.stance, a.group_id, a.has_claim, a.evidence_verified) for pid, a in an.items()}
+        src = Counter(a.stance_source for a in an.values())
+        calls = Counter(k for k in s.execute(select(LLMCache.kind)).scalars() if k != "emb")
 
     rows, lines = [], []
     lang_ok = sum(res[g["id"]][0] == g["language"] for g in gold)
@@ -115,6 +124,8 @@ def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True)
           f"| Grouping pairwise P / R / F1 | {pP:.2f} / {pR:.2f} / {pF:.2f} |",
           f"| No-claim posts left ungrouped | {none_ok}/{len(none_posts)} |",
           f"| Evidence quote verified in code | {ev}/{len(claim_posts)} = {ev / max(1, len(claim_posts)):.0%} |",
+          f"| Stance decided by | local NLI {src.get('local', 0)}, Gemini {src.get('gemini', 0)} |",
+          f"| Gemini calls (cached, all runs) | {sum(calls.values())} {dict(calls)} |",
           "\n## ATM example from the brief\n"]
     md += [f"- {'PASS' if ok else 'FAIL'}: {k}" for k, ok in atm_checks.items()]
     if inj:

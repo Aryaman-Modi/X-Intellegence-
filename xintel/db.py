@@ -72,7 +72,10 @@ class ClaimGroup(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
     canonical_claim: Mapped[str] = mapped_column(Text)              # neutral English sentence
-    centroid: Mapped[list] = mapped_column(JSON, default=list)
+    centroid: Mapped[list] = mapped_column(JSON, default=list)       # mean of member post embeddings
+    claim_vec: Mapped[list] = mapped_column(JSON, default=list)      # embedding of canonical_claim
+    origin: Mapped[str] = mapped_column(String(16), default="")      # hint | discovered
+    entities: Mapped[list] = mapped_column(JSON, default=list)
     title: Mapped[str] = mapped_column(String(200), default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     risk_level: Mapped[str] = mapped_column(String(16), default="none")
@@ -108,7 +111,10 @@ class Analysis(Base):
     embedding: Mapped[list] = mapped_column(JSON, default=list)
     group_id: Mapped[int | None] = mapped_column(ForeignKey("claim_groups.id", ondelete="SET NULL"), index=True, nullable=True)
     group_similarity: Mapped[float] = mapped_column(Float, default=0.0)
-    group_method: Mapped[str] = mapped_column(String(16), default="")  # auto|llm|new
+    group_method: Mapped[str] = mapped_column(String(16), default="")  # nli|similarity|seed|noclaim|"" (pending)
+    p_entail: Mapped[float] = mapped_column(Float, default=0.0)
+    p_contra: Mapped[float] = mapped_column(Float, default=0.0)
+    stance_source: Mapped[str] = mapped_column(String(16), default="local")  # local | gemini
     llm_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     model: Mapped[str] = mapped_column(String(64), default="")
     prompt_version: Mapped[str] = mapped_column(String(16), default="")
@@ -125,13 +131,14 @@ class LLMCache(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-_connect_args = {"check_same_thread": False} if config.DATABASE_URL.startswith("sqlite") else {}
+_connect_args = {"check_same_thread": False, "timeout": 2} if config.DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(config.DATABASE_URL, connect_args=_connect_args, pool_pre_ping=True, future=True)
 
 if config.DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _fk_on(dbapi_conn, _):  # noqa: ANN001
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
+        dbapi_conn.execute("PRAGMA journal_mode=WAL")  # readers don't block on the writer
 
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, future=True)
 

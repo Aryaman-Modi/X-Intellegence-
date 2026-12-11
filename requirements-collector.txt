@@ -1,2 +1,9 @@
 -r requirements.txt
 playwright>=1.45
+# local models (CPU). Install torch first from the CPU index:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.44
+sentence-transformers>=3.0
+sentencepiece
+protobuf
+tiktoken

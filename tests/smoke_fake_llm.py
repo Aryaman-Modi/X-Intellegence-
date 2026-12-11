@@ -32,8 +32,15 @@ def fake_generate(system, prompt, **kw):
                         "sentiment": "negative", "risk_level": "high" if has else "none", "risk_reason": "test",
                         "entities": [{"name": "NPCI", "type": "org"}], "evidence_quote": html.unescape(text)[:30]})
         return json.dumps({"results": res})
-    if "decisions" in system:
-        return json.dumps({"decisions": []})
+    if '"clusters"' in system:
+        import html
+        out = []
+        for cid, body in re.findall(r'<cluster id="(c\d+)"[^>]*>(.*?)</cluster>', prompt, re.S):
+            first = html.unescape(re.findall(r"<post>(.*?)</post>", body, re.S)[0])
+            g = next((v for k, v in GOLD.items() if k[:300] == first[:300]), {})
+            ok = g.get("group", "none") != "none"
+            out.append({"id": cid, "is_claim": ok, "claim": g.get("group", "").replace("_", " ")})
+        return json.dumps({"clusters": out})
     if "groups" in system:
         ids = re.findall(r'<group id="(g\d+)"', prompt)
         return json.dumps({"groups": [{"id": i, "title": "T " + i, "summary": "S", "risk_level": "high",
@@ -51,14 +58,8 @@ def fake_embed(texts, dim=768):
     return out
 
 
-llm.generate = fake_generate
+llm.generate = fake_generate  # modules call llm.generate via the module, so this patches all of them
 llm.embed = fake_embed
-import xintel.pipeline.extract as ex  # noqa: E402
-import xintel.pipeline.grouping as gr  # noqa: E402
-import xintel.pipeline.rollup as ro  # noqa: E402
-import xintel.pipeline.run as run  # noqa: E402
-for m in (ex, gr, ro, run):
-    m.llm.generate, m.llm.embed = fake_generate, fake_embed
 
 from eval.evaluate import run_eval  # noqa: E402
 

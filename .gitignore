@@ -5,3 +5,5 @@ __pycache__/
 data/
 reports/*.pdf
 !reports/sample-report.pdf
+.neon
+node_modules/

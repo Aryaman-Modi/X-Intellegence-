@@ -53,26 +53,38 @@ Use `--query "..."` (repeatable) to try search terms without editing the config.
 - **Fallback:** `xintel import --topic <slug> posts.json|csv` loads posts from any other source using the same fields.
 
 ## How the analysis works (`xintel/pipeline`)
-1. **Language:** a script and word-list heuristic tags each post: Devanagari → Hindi, common romanised-Hindi words → Hinglish. The LLM also labels the language. Devanagari detection overrides the LLM; for Latin script the LLM's label wins.
-2. **Extract** (Gemini, 10 posts per call, JSON mode): for each post the model returns
-   - its claim, rewritten as **one neutral English sentence stated affirmatively**, even when the post denies it
-   - stance, sentiment, risk level with a reason, entities, and an evidence quote
+The pipeline is **hybrid** so that volume never depends on Gemini's rate limits. Every post gets the cheap work from local models on the CPU. Gemini is used only where quality matters most, and the number of Gemini calls grows with the number of *claims*, not posts.
 
-   Rewriting every claim the same way is what puts translations, rewordings and fact-checks of one claim into the same group.
-3. **Validate in code:**
-   - Each item is checked against a Pydantic schema. Invalid JSON gets one repair retry, and posts the model skipped are retried once.
-   - A post whose output is still invalid is kept, marked `llm_ok=false`, and set to stance `unclear`.
-   - The evidence quote must occur verbatim in the post (after Unicode and whitespace normalisation); otherwise it is dropped.
-4. **Find candidate groups:** the claim sentences are embedded with `gemini-embedding-001`. Each post is compared with the existing group centroids of its topic, oldest post first:
-   - below 0.78 similarity → it starts a new group
-   - above 0.93 → it joins the closest group
-   - in between → it goes to step 5 with its 3 closest groups
-5. **Adjudicate** (LLM, up to 15 posts per call): the model decides whether a post's claim is the same as one of its candidates. Posts with no claim stay ungrouped. The LLM never compares every pair of posts.
+| Work | Who does it | Calls |
+|---|---|---|
+| Language, embedding, sentiment, claim match, stance, evidence quote | local: `multilingual-e5-base` embeddings + `mDeBERTa-v3 XNLI` multilingual NLI + rules | 0 Gemini calls per post |
+| Naming a newly found claim cluster | Gemini `gemini-3.1-flash-lite` | 1 call per 8 new clusters |
+| Re-reading the highest-impact or uncertain posts | Gemini `gemini-3.1-flash-lite` | `GEMINI_REFINE_BUDGET` posts per run (default 30, 10 per call) |
+| Claim-group title, summary, risk, human-verification flag, entities | Gemini `gemini-3.8-flash` | the `GEMINI_SUMMARY_GROUPS` biggest groups (default 15), 6 per call, only when a group changed |
+| Topic executive summary (dashboard + PDF) | Gemini `gemini-3.8-flash` | 1 per topic per run |
+
+If one model's quota runs out, the call falls back to the other model. If both fail, the pipeline keeps the local results.
+
+1. **Local per-post work:**
+   - **Language:** a script and word-list heuristic (Devanagari → Hindi; common romanised-Hindi words → Hinglish).
+   - **Embedding:** the post text with multilingual e5, which puts translations near each other.
+   - **Sentiment:** zero-shot classification with the NLI model.
+2. **Match to known claims:** known claims are the topic's existing groups plus the claim hints in `topics.yaml`. For the 3 nearest claims (cosine ≥ `CAND_MIN`), the NLI model reads (post, claim sentence):
+   - entailment → member, stance **supports**
+   - contradiction → member, stance **denies**
+   - very similar but neither → member, stance **neutral**
+   - otherwise → the post stays ungrouped
+
+   Fact-check words (fake, misleading, झूठ, भ्रामक, galat…) push the stance to denies. Every claim is a single neutral English sentence, so translations, rewordings and fact-checks all land on it.
+3. **Discover new claims:** unmatched posts are clustered locally (cosine ≥ `CLUSTER_MIN`). Clusters of 2 or more posts, and very high-engagement single posts, go to Gemini lite, 8 clusters per call. Gemini says whether a cluster carries a checkable claim and writes it as one neutral English sentence; clusters without one are marked "no claim". The new claims then go through step 2, so NLI still decides membership and stance. Lone low-engagement posts stay ungrouped. The LLM never compares pairs of posts.
+4. **Evidence:** the post's sentence closest to the claim, checked in code to occur in the post. Posts Gemini re-reads get a model-chosen quote, kept only if it passes the same check.
+5. **Gemini refinement** (budgeted): the highest-engagement posts, and posts where the NLI call was close, are re-read by Gemini, 10 per call with a JSON schema. Gemini's stance, sentiment, risk, entities and quote override the local ones. Invalid output gets one repair retry, then the local result is kept.
 6. **Roll up each group**, mostly in code:
    - Statistics: earliest post, daily timeline by stance, cumulative spread, counts of posts, authors and languages, and total engagement.
    - Each post is labelled original, copy, reworded or translation.
    - **Near-identical posts from different accounts** (rapidfuzz ratio ≥ 90) are flagged as *possible coordination, not proof*.
-   - Groups with 2 or more posts get an LLM title, summary, risk reason and a human-verification flag. Rules also force that flag on when a group is high or medium risk, has both supporters and deniers, or looks coordinated.
+   - The biggest groups get a Gemini 3.8 title, summary, risk reason, entities and a human-verification flag. Rules also force that flag on when a group is high or medium risk, has both supporters and deniers, or looks coordinated.
+   - Post risk follows the group's risk: posts spreading the claim inherit it, denials are low, and neutral posts are capped at medium. Posts Gemini re-read keep Gemini's own risk.
 
 **Safety and cost:**
 - Posts are HTML-escaped and wrapped in `<post>` tags. The system prompt tells the model to treat them as data and ignore any instructions inside them; the eval set includes a prompt-injection post.
@@ -108,7 +120,8 @@ Use `--query "..."` (repeatable) to try search terms without editing the config.
 ## Limitations
 - X search returns a sample, not every post. Volumes reflect search ranking and how far the collector scrolled, and old posts are under-represented.
 - Collection uses a personal X session through the web UI. X can rate-limit the account or change its GraphQL format; the parser walks the payload generically to reduce breakage. This may conflict with X's terms; use a low volume.
-- The free Gemini tier allows only a few requests per minute, so analysing 300 posts takes roughly 10–15 minutes on the first run. Re-runs hit the cache.
+- Local models need about 1.5 GB of disk and run on the CPU (about 1–2 s per 10 posts). The NLI model is weaker on Hinglish than on English or Hindi, which is why Gemini re-reads uncertain posts.
+- Gemini calls are budgeted and cached; with the free tier a run makes roughly 5–15 calls per topic.
 - Stance, risk and grouping are model judgements. Grouping thresholds were tuned on the small gold set; borderline claims can be split or merged.
 - The coordination signal is text similarity only. Shared news headlines also look identical.
 - The Render free tier sleeps when idle, so the first request after a pause takes about 30–60 seconds.

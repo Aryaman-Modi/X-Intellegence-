@@ -48,16 +48,46 @@ def _key(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
 
 
+_mem: dict[str, str] = {}
+
+
 def _cache_get(key: str) -> str | None:
-    with session_scope() as s:
-        row = s.get(LLMCache, key)
-        return row.response if row else None
+    if key in _mem:
+        return _mem[key]
+    try:
+        with session_scope() as s:
+            row = s.get(LLMCache, key)
+            return row.response if row else None
+    except Exception:
+        return None
 
 
 def _cache_put(key: str, kind: str, value: str) -> None:
-    with session_scope() as s:
-        if not s.get(LLMCache, key):
-            s.add(LLMCache(key=key, kind=kind, response=value))
+    """Never let a cache write lose a result: keep it in memory, persist best-effort (SQLite may be
+    locked by the caller's open transaction; it is retried at the end via flush_cache())."""
+    _mem[key] = value
+    _pending[key] = (kind, value)
+    try:
+        with session_scope() as s:
+            if not s.get(LLMCache, key):
+                s.add(LLMCache(key=key, kind=kind, response=value))
+        _pending.pop(key, None)
+    except Exception:
+        pass
+
+
+_pending: dict[str, tuple[str, str]] = {}
+
+
+def flush_cache() -> None:
+    for key, (kind, value) in list(_pending.items()):
+        try:
+            with session_scope() as s:
+                if not s.get(LLMCache, key):
+                    s.add(LLMCache(key=key, kind=kind, response=value))
+            _pending.pop(key, None)
+        except Exception:
+            pass
 
 
 def _with_retries(fn, what: str):
@@ -70,7 +100,8 @@ def _with_retries(fn, what: str):
             msg = str(e)
             code = getattr(e, "code", None)
             retryable = code in (429, 500, 502, 503, 504) or "RESOURCE_EXHAUSTED" in msg or "UNAVAILABLE" in msg
-            if not retryable or attempt == 5:
+            daily = "PerDay" in msg or "per day" in msg.lower()
+            if not retryable or attempt == 5 or daily or code == 404:
                 raise LLMError(f"{what} failed: {msg[:300]}") from e
             m = re.search(r"retry in ([\d.]+)s", msg) or re.search(r"'retryDelay': '(\d+)s'", msg)
             sleep = float(m.group(1)) + 1 if m else delay
@@ -80,12 +111,27 @@ def _with_retries(fn, what: str):
 
 
 def generate(system: str, prompt: str, *, model: str | None = None, kind: str = "gen", use_cache: bool = True) -> str:
-    """Return raw model text (JSON mode). Cached."""
-    global _thinking_supported
+    """Return raw model text (JSON mode). Cached. Falls back to the other configured model when one
+    model's quota is exhausted, so a run never dies on a free-tier limit."""
     model = model or config.LLM_MODEL
-    key = _key(kind, model, config.PROMPT_VERSION, system, prompt)
+    chain = [model] + [m for m in (config.LLM_SUMMARY_MODEL, config.LLM_MODEL) if m != model]
+    key = _key(kind, config.PROMPT_VERSION, system, prompt)
     if use_cache and (hit := _cache_get(key)) is not None:
         return hit
+    last: Exception | None = None
+    for m in chain:
+        try:
+            text = _generate_once(system, prompt, m)
+            if use_cache:
+                _cache_put(key, kind, text)
+            return text
+        except LLMError as e:
+            print(f"    {m} unavailable ({str(e)[:120]}); trying next model")
+            last = e
+    raise last or LLMError("no model available")
+
+
+def _generate_once(system: str, prompt: str, model: str) -> str:
     from google.genai import types
 
     def call():
@@ -93,6 +139,11 @@ def generate(system: str, prompt: str, *, model: str | None = None, kind: str = 
         kwargs = dict(system_instruction=system, response_mime_type="application/json", temperature=0.0)
         if _thinking_supported and "2.5" in model:
             kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0 if "flash" in model else 128)
+        elif _thinking_supported and model.startswith("gemini-3"):
+            try:
+                kwargs["thinking_config"] = types.ThinkingConfig(thinking_level="low")
+            except Exception:
+                _thinking_supported = False
         try:
             r = _get_client().models.generate_content(
                 model=model, contents=prompt, config=types.GenerateContentConfig(**kwargs))
@@ -106,10 +157,7 @@ def generate(system: str, prompt: str, *, model: str | None = None, kind: str = 
                 raise
         return r.text or ""
 
-    text = _with_retries(call, f"generate({model})")
-    if use_cache:
-        _cache_put(key, kind, text)
-    return text
+    return _with_retries(call, f"generate({model})")
 
 
 def parse_json(text: str):

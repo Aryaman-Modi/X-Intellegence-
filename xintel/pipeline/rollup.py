@@ -22,8 +22,9 @@ For each group return:
 - risk_level: none|low|medium|high - potential harm if the claim is false and keeps spreading.
 - risk_reason: one sentence on why it may be risky.
 - needs_human_verification: true if a human should verify the claim before it is acted on.
+- entities: up to 8 named entities mentioned in the posts, as {"name": ..., "type": "person|org|place|product|law|other"}.
 Return only JSON: {"groups": [{"id": "...", "title": "...", "summary": "...", "risk_level": "...",
-"risk_reason": "...", "needs_human_verification": true}]}"""
+"risk_reason": "...", "needs_human_verification": true, "entities": []}]}"""
 
 TOPIC_SYSTEM = """You write a short executive summary (4-6 sentences, English) of the claims circulating
 about a topic, from statistics provided. Mention the biggest claims, whether they are mostly
@@ -121,21 +122,25 @@ def rollup_topic(s, topic: Topic, summarize: bool = True) -> None:
             s.delete(g)
             continue
         g.stats = compute_stats([(a, p) for a, p in rows])
-        n = g.stats["n_posts"]
-        if n == 1 or not summarize:
-            # singletons: no LLM call, derive from the post analysis
-            a = rows[0][0]
-            g.title = g.title or g.canonical_claim[:200]
-            if n == 1:
-                g.title = g.canonical_claim[:200]
-                g.summary = g.canonical_claim
-                g.risk_level = a.risk_level
-                g.risk_reason = a.risk_reason
-        elif g.summarized_n != n:
-            need_llm.append((g, rows))
+        if g.summarized_n == 0:
+            # default text until (or unless) Gemini summarises this group
+            st = g.stats["stance"]
+            g.title = g.canonical_claim[:200]
+            g.summary = (f"{g.canonical_claim} ({g.stats['n_posts']} posts: {st.get('supports', 0)} supporting, "
+                         f"{st.get('denies', 0)} denying.)")
+            gem = [a.risk_level for a, _ in rows if a.stance_source == "gemini"]
+            g.risk_level = max(gem, key=lambda r: RISK_ORDER.get(r, 0)) if gem else "low"
         g.needs_human_verification = bool(g.needs_human_verification) or _rule_flags(g)
         g.updated_at = utcnow()
     s.flush()
+    # Gemini only for the biggest groups that changed since their last summary
+    live = [g for g in groups if g.stats and g in s]
+    ranked = sorted(live, key=lambda g: (-g.stats["n_posts"], -g.stats["engagement"]))
+    for g in ranked[: config.GEMINI_SUMMARY_GROUPS if summarize else 0]:
+        if g.stats["n_posts"] >= 2 and g.summarized_n != g.stats["n_posts"]:
+            rows = s.execute(select(Analysis, Post).join(Post, Post.id == Analysis.post_id)
+                             .where(Analysis.group_id == g.id)).all()
+            need_llm.append((g, rows))
 
     for start in range(0, len(need_llm), 6):
         chunk = need_llm[start:start + 6]
@@ -164,6 +169,7 @@ def rollup_topic(s, topic: Topic, summarize: bool = True) -> None:
                 g.risk_level = rl if rl in RISK_ORDER else g.stats["max_post_risk"]
                 g.risk_reason = str(d.get("risk_reason") or "")
                 g.needs_human_verification = bool(d.get("needs_human_verification")) or _rule_flags(g)
+                g.entities = [e for e in (d.get("entities") or []) if isinstance(e, dict) and e.get("name")][:8]
                 g.summarized_n = g.stats["n_posts"]
             else:
                 g.title, g.summary = g.canonical_claim[:200], g.canonical_claim
