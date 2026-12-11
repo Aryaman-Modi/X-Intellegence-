@@ -8,4 +8,5 @@ if (-not (Test-Path $git)) {
     if (-not (Test-Path $git)) { $git = 'C:\Program Files\Git\cmd\git.exe' }
 }
 Write-Host "Using $git"
-& $git push -u origin main
+# device flow: prints a short code to enter at https://github.com/login/device
+& $git -c credential.gitHubAuthModes=device push -u origin main
