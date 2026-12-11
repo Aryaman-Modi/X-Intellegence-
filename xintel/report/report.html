@@ -1,0 +1,80 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@page{size:A4;margin:14mm 12mm;@bottom-right{content:"page " counter(page);font-size:9px;color:#666}}
+body{font-family:"Noto Sans","Noto Sans Devanagari","Nirmala UI","Mangal",sans-serif;font-size:11px;color:#1b1f24;line-height:1.45}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 6px;border-bottom:2px solid #1f6feb;padding-bottom:3px}
+h3{font-size:13px;margin:14px 0 4px}h4{font-size:11.5px;margin:10px 0 3px}
+.muted{color:#5f6b7a}.topic{page-break-before:always}
+.kpis{display:flex;gap:8px;margin:8px 0}.kpi{flex:1;border:1px solid #e3e6ea;border-radius:6px;padding:6px 8px}
+.kpi b{font-size:16px;display:block}
+.claim{border:1px solid #e3e6ea;border-radius:6px;padding:8px 10px;margin:8px 0;page-break-inside:avoid}
+.post{border-left:3px solid #ccc;padding:3px 8px;margin:4px 0;font-size:10.5px}
+.post.supports{border-color:#d1495b}.post.denies{border-color:#2a9d8f}
+.meta{font-size:9px;color:#5f6b7a}
+.pill{display:inline-block;padding:0 6px;border-radius:8px;font-size:9px;font-weight:bold;background:#eef1f4}
+.high{background:#fee4e2;color:#b42318}.medium{background:#fef0c7;color:#b54708}.low{background:#fefbe8;color:#854d0e}
+.flag{color:#7a4b00;font-weight:bold}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #e3e6ea;padding:3px 5px;text-align:left;vertical-align:top}
+mark{background:#fff3a3}
+</style></head><body>
+<h1>X Claim Intelligence Report</h1>
+<p class="muted">Generated {{ generated }} · {{ topics|length }} topic(s). Posts were collected from public X search results; claims were
+extracted and grouped by meaning (across English, Hindi and Hinglish) with an LLM plus embeddings. This report describes what is
+being said and how it spreads. It does <b>not</b> judge whether any claim is true.</p>
+<table><tr><th>Topic</th><th>Posts</th><th>Claim groups</th><th>Date range</th></tr>
+{% for x in topics %}<tr><td>{{ x.t.name }}</td><td>{{ x.n_posts }}</td><td>{{ x.n_groups }}</td><td>{{ x.date_min }} – {{ x.date_max }}</td></tr>{% endfor %}</table>
+
+{% for x in topics %}
+<div class="topic">
+<h2>{{ x.t.name }}</h2>
+<h3>Executive summary</h3>
+<p>{{ x.t.summary or 'Summary not generated yet.' }}</p>
+<div class="kpis">
+<div class="kpi"><b>{{ x.n_posts }}</b>posts collected</div>
+<div class="kpi"><b>{{ x.n_claims }}</b>posts with a claim</div>
+<div class="kpi"><b>{{ x.n_groups }}</b>claim groups</div>
+<div class="kpi"><b>{{ x.stance.supports }} / {{ x.stance.denies }}</b>supporting / denying</div>
+<div class="kpi"><b>{{ x.high|length }}</b>high-risk posts (top shown)</div>
+</div>
+<p class="muted">Languages: {% for k, v in x.langs.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %} ·
+Dates {{ x.date_min }} – {{ x.date_max }} · Possible coordination clusters: {{ x.n_coord }}</p>
+
+<h3>Supporting vs denying posts, top claims</h3>
+{{ x.bars|safe }}
+<h3>How the top claims spread (cumulative posts)</h3>
+{{ x.spread|safe }}
+
+<h3>Top claims with source posts</h3>
+{% for g in x.top %}{% set st = g.stats %}{% set gp = x.gp[g.id] %}
+<div class="claim">
+<b>{{ loop.index }}. {{ g.title }}</b> <span class="pill {{ g.risk_level }}">risk: {{ g.risk_level }}</span>
+{% if g.needs_human_verification %}<span class="flag"> · needs human verification</span>{% endif %}
+<div>{{ g.summary }}</div>
+<div class="meta">{{ st.n_posts }} posts · {{ st.n_authors }} authors · languages:
+{% for k, v in st.languages.items() %}{{ LANG.get(k,k) }} {{ v }} {% endfor %}· engagement {{ "{:,}".format(st.engagement) }}
+· supports {{ st.stance.get('supports',0) }} / denies {{ st.stance.get('denies',0) }}
+{% if st.coordination %}· {{ st.coordination|length }} near-identical cluster(s) across accounts (possible coordination, not proof){% endif %}</div>
+{% if g.risk_reason %}<div class="meta">Why it may be risky: {{ g.risk_reason }}</div>{% endif %}
+{% if gp.earliest %}{% set p, a = gp.earliest %}<h4>Earliest collected post</h4>
+<div class="post {{ a.stance }}">{{ p.text }}<div class="meta">@{{ p.author_handle }} · {{ p.created_at.strftime('%d %b %Y %H:%M') }} · {{ p.url }}</div></div>{% endif %}
+{% if gp.sup %}<h4>Supporting</h4>{% for p, a in gp.sup %}<div class="post supports">{{ p.text }}<div class="meta">@{{ p.author_handle }} · {{ LANG.get(a.language) }} · {{ p.created_at.strftime('%d %b %Y') }} · ♥{{ p.likes }} · evidence: “{{ a.evidence_quote }}” · {{ p.url }}</div></div>{% endfor %}{% endif %}
+{% if gp.den %}<h4>Denying</h4>{% for p, a in gp.den %}<div class="post denies">{{ p.text }}<div class="meta">@{{ p.author_handle }} · {{ LANG.get(a.language) }} · {{ p.created_at.strftime('%d %b %Y') }} · ♥{{ p.likes }} · evidence: “{{ a.evidence_quote }}” · {{ p.url }}</div></div>{% endfor %}{% endif %}
+</div>
+{% endfor %}
+
+<h3>High-risk posts</h3>
+{% for p, a in x.high %}<div class="post {{ a.stance }}">{{ p.text }}<div class="meta">@{{ p.author_handle }} · {{ p.created_at.strftime('%d %b %Y') }} · {{ a.stance }} · {{ a.risk_reason }} · {{ p.url }}</div></div>
+{% else %}<p class="muted">No posts rated high-risk.</p>{% endfor %}
+
+<h3>Limitations</h3>
+<ul>
+<li>Sample, not census: posts come from X search (Top and Latest tabs) for chosen keywords, so volumes reflect search coverage, not total activity.</li>
+<li>Claim extraction, stance, sentiment and risk are LLM judgements ({{ x.llm_fail }} post(s) fell back to "unclear" after invalid output). Evidence quotes were checked in code: {{ '%.0f'|format(x.evidence_rate*100) }}% of claim posts have a quote found verbatim.</li>
+<li>Grouping relies on embedding similarity thresholds plus LLM adjudication; borderline claims can be split or merged.</li>
+<li>Near-identical posts across accounts indicate possible coordination only; shared news headlines also look alike.</li>
+<li>Risk levels describe potential harm if a claim is false. No claim was judged true or false.</li>
+</ul>
+</div>
+{% endfor %}
+</body></html>

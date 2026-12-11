@@ -1,0 +1,52 @@
+# Topics and their X search queries. `xintel topics sync` loads this file into the DB.
+# A new topic can also be added here (or via the "New topic" form in the web app) and then collected with:
+#   xintel run --topic <slug>
+# Queries use X advanced-search syntax. -filter:retweets keeps only original posts/quotes.
+
+e20-petrol:
+  name: E20 Petrol
+  description: Claims about 20% ethanol-blended petrol (E20) in India.
+  claim_hints:
+    - E20 petrol damages engines
+    - E20 petrol lowers mileage
+    - E20 petrol voids vehicle warranty or insurance
+  queries:
+    - '"E20 petrol" -filter:retweets'
+    - 'E20 (engine OR mileage OR warranty OR insurance) -filter:retweets'
+    - '"ethanol petrol" (engine OR mileage OR damage) -filter:retweets'
+    - '"ethanol blended" (mileage OR engine OR warranty) -filter:retweets'
+    - '"E20 पेट्रोल" -filter:retweets'
+    - '"इथेनॉल" पेट्रोल -filter:retweets'
+    - 'E20 (gaadi OR mileage OR engine) (kharab OR kam OR nuksan) -filter:retweets'
+
+upi-charges:
+  name: UPI Charges
+  description: Claims about new fees, taxes or limits on UPI payments in India.
+  claim_hints:
+    - New fees or charges on UPI payments
+    - GST or tax on UPI transactions
+    - New UPI payment or transaction limits
+  queries:
+    - '"UPI charges" -filter:retweets'
+    - 'UPI (fee OR charge OR GST OR tax) -filter:retweets'
+    - '"UPI limit" -filter:retweets'
+    - 'UPI MDR -filter:retweets'
+    - 'UPI (शुल्क OR चार्ज OR टैक्स) -filter:retweets'
+    - 'UPI (lagega OR katega OR "charge lagega" OR "tax lagega") -filter:retweets'
+    - 'UPI fact check -filter:retweets'
+
+evm-voting:
+  name: EVM and Voting
+  description: Claims about electronic voting machines (EVMs) and vote counting in India.
+  claim_hints:
+    - EVMs were tampered with or hacked
+    - Mismatch between votes cast and votes counted / VVPAT mismatch
+    - Election Commission officially denies EVM tampering
+    - Fact-checks of EVM claims
+  queries:
+    - '"EVM tampering" -filter:retweets'
+    - 'EVM (hack OR hacked OR rigged) -filter:retweets'
+    - 'EVM (VVPAT OR mismatch) -filter:retweets'
+    - 'EVM ("fact check" OR "Election Commission" OR ECI) -filter:retweets'
+    - 'ईवीएम (गड़बड़ी OR हैक OR छेड़छाड़) -filter:retweets'
+    - 'EVM (ghotala OR gadbad OR "me gadbad") -filter:retweets'

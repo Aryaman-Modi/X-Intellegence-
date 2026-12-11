@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: x-claim-intel
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL        # Neon connection string (pooled)
+        sync: false
+      - key: APP_USERNAME
+        sync: false
+      - key: APP_PASSWORD_HASH   # from: python -m xintel hash-password
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true

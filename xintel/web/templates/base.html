@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}X Claim Intelligence{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head><body>
+{% if user %}
+<header><a class="brand" href="/">X Claim Intelligence</a>
+<form action="/" method="get"><input name="q" placeholder="Search topics, claims, posts (EN / हिंदी / Hinglish)" value="{{ q or '' }}"></form>
+<span class="sp"></span><a href="/report.pdf">Full PDF report</a><a href="/logout">Log out</a></header>
+{% endif %}
+<main>{% block body %}{% endblock %}</main>
+<script>
+const C={sup:'#d1495b',den:'#2a9d8f',oth:'#8d99ae',acc:'#1f6feb',pal:['#1f6feb','#d1495b','#2a9d8f','#e9a23b','#8d99ae','#6f42c1']};
+Chart.defaults.font.family='system-ui,"Segoe UI","Nirmala UI",sans-serif';Chart.defaults.plugins.legend.position='bottom';
+</script>
+{% block scripts %}{% endblock %}
+</body></html>

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ t.name }} · X Claim Intelligence{% endblock %}
+{% block body %}
+<div style="display:flex;align-items:center;gap:12px"><h1 style="flex:1">{{ t.name }}</h1>
+<a class="btn" href="/topic/{{ t.slug }}/report.pdf">Download PDF report</a></div>
+<p class="muted">{{ t.description }}</p>
+{% if t.summary %}<div class="card"><b>Executive summary.</b> {{ t.summary }}</div>{% endif %}
+
+<div class="grid g4" style="margin-top:14px">
+<div class="card kpi"><div class="v">{{ ov.n_posts }}</div><div class="l">posts collected ({{ ov.n_analysed }} analysed)</div></div>
+<div class="card kpi"><div class="v">{{ ov.n_claims }}</div><div class="l">posts with a claim</div></div>
+<div class="card kpi"><div class="v">{{ ov.n_groups }}</div><div class="l">claim groups</div></div>
+<div class="card kpi"><div class="v">{{ ov.n_high }}</div><div class="l">high-risk posts</div></div>
+</div>
+
+<div class="grid g3" style="margin-top:14px">
+<div class="card"><b>Posts per day</b><canvas id="cDaily"></canvas></div>
+<div class="card"><b>Languages</b><canvas id="cLang"></canvas></div>
+<div class="card"><b>Risk levels</b><canvas id="cRisk"></canvas></div>
+</div>
+<div class="card" style="margin-top:14px"><b>Top claims: supporting vs denying posts</b><canvas id="cGroups" style="max-height:320px"></canvas></div>
+
+<h2>Top claims</h2>
+<table><tr><th>Claim</th><th>Posts</th><th>Authors</th><th>Languages</th><th>Supports / Denies</th><th>Engagement</th><th>Risk</th><th>First seen</th></tr>
+{% for g in groups %}{% set st = g.stats %}
+<tr><td><a href="/claim/{{ g.id }}"><b>{{ g.title }}</b></a><div class="small muted">{{ g.summary[:180] }}</div>
+{% if g.needs_human_verification %}<span class="pill r-medium">needs human verification</span>{% endif %}
+{% if st.coordination %}<span class="pill">{{ st.coordination|length }} near-identical cluster(s)</span>{% endif %}</td>
+<td>{{ st.n_posts }}</td><td>{{ st.n_authors }}</td>
+<td class="small">{% for k, v in st.languages.items() %}{{ LANG_NAMES.get(k,k) }} {{ v }}<br>{% endfor %}</td>
+<td><span class="pill s-supports">{{ st.stance.get('supports',0) }}</span> <span class="pill s-denies">{{ st.stance.get('denies',0) }}</span></td>
+<td>{{ "{:,}".format(st.engagement) }}</td><td><span class="pill r-{{ g.risk_level }}">{{ g.risk_level }}</span></td>
+<td class="small">{{ (st.earliest_at or '')[:10] }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No claims yet. Run the analyzer.</td></tr>{% endfor %}
+</table>
+
+<h2>High-risk posts</h2>
+<table><tr><th>Post</th><th>Claim</th><th>Why risky</th><th>Stance</th></tr>
+{% for p, a in high %}<tr><td class="text">{{ p.text|highlight(a.evidence_quote)|safe }}<div class="small muted">@{{ p.author_handle }} · {{ p.created_at.strftime('%d %b %Y') }} · ♥ {{ p.likes }} · ↻ {{ p.reposts }} · <a href="{{ p.url }}" target="_blank">open on X</a></div></td>
+<td>{% if a.group_id %}<a href="/claim/{{ a.group_id }}">{{ a.claim_text }}</a>{% else %}{{ a.claim_text }}{% endif %}</td><td class="small">{{ a.risk_reason }}</td><td><span class="pill s-{{ a.stance }}">{{ a.stance }}</span></td></tr>
+{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}
+</table>
+
+<h2 id="posts">All posts <span class="muted small">({{ total }} matching)</span></h2>
+<form class="filters" method="get" action="#posts">
+<input name="q" value="{{ f.q }}" placeholder="Search text, author, claim">
+<select name="lang"><option value="">Any language</option>{% for k,v in LANG_NAMES.items() %}<option value="{{k}}" {% if f.lang==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>
+<select name="stance"><option value="">Any stance</option>{% for k in ['supports','denies','neutral','unclear'] %}<option {% if f.stance==k %}selected{% endif %}>{{k}}</option>{% endfor %}</select>
+<select name="risk"><option value="">Any risk</option>{% for k in ['high','medium','low','none'] %}<option {% if f.risk==k %}selected{% endif %}>{{k}}</option>{% endfor %}</select>
+<select name="group"><option value="">Any claim</option><option value="none" {% if f.group=='none' %}selected{% endif %}>Ungrouped</option>{% for g in groups %}<option value="{{g.id}}" {% if f.group==g.id|string %}selected{% endif %}>{{ g.title[:50] }}</option>{% endfor %}</select>
+<button>Filter</button> <a class="btn secondary" href="/topic/{{ t.slug }}#posts">Reset</a>
+</form>
+<table><tr><th>Post</th><th>Lang</th><th>Claim</th><th>Stance</th><th>Sentiment</th><th>Risk</th><th>Entities</th><th>Engagement</th></tr>
+{% for p, a in rows %}<tr>
+<td class="text">{{ p.text|highlight(a.evidence_quote if a else '')|safe }}
+<div class="small muted">@{{ p.author_handle }} · {{ p.created_at.strftime('%d %b %Y %H:%M') }} · <a href="{{ p.url }}" target="_blank">open on X</a>
+{% if a and a.evidence_quote %} · <span class="ok" title="evidence quote found verbatim in the post">✔ evidence checked</span>{% endif %}</div></td>
+<td>{{ LANG_NAMES.get(a.language, '') if a else '' }}</td>
+<td class="small">{% if a and a.group_id %}<a href="/claim/{{ a.group_id }}">{{ a.claim_text }}</a>{% elif a %}{{ a.claim_text or '—' }}{% else %}<i>not analysed</i>{% endif %}</td>
+<td>{% if a %}<span class="pill s-{{ a.stance }}">{{ a.stance }}</span>{% endif %}</td>
+<td class="small">{{ a.sentiment if a else '' }}</td>
+<td>{% if a %}<span class="pill r-{{ a.risk_level }}">{{ a.risk_level }}</span>{% endif %}</td>
+<td class="small">{% if a %}{% for e in a.entities %}{{ e.name }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+<td class="small">♥ {{ p.likes }}<br>↻ {{ p.reposts }}<br>💬 {{ p.replies }}{% if p.views %}<br>👁 {{ p.views }}{% endif %}</td></tr>
+{% endfor %}</table>
+<p>{% for i in range(1, pages+1) %}{% if i == page %}<b>{{ i }}</b>{% else %}<a href="?q={{f.q}}&lang={{f.lang}}&stance={{f.stance}}&risk={{f.risk}}&group={{f.group}}&page={{i}}#posts">{{ i }}</a>{% endif %} {% endfor %}</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const D={{ chart|tojson }};
+new Chart(cDaily,{type:'bar',data:{labels:D.daily.map(x=>x.date),datasets:[{label:'posts',data:D.daily.map(x=>x.n),backgroundColor:C.acc}]},options:{plugins:{legend:{display:false}}}});
+new Chart(cLang,{type:'doughnut',data:{labels:Object.keys(D.languages),datasets:[{data:Object.values(D.languages),backgroundColor:C.pal}]}});
+new Chart(cRisk,{type:'bar',data:{labels:Object.keys(D.risk),datasets:[{data:Object.values(D.risk),backgroundColor:['#98a2b3','#ca8a04','#dc6803','#b42318']}]},options:{plugins:{legend:{display:false}}}});
+new Chart(cGroups,{type:'bar',data:{labels:D.groups.map(g=>g.title),datasets:[
+ {label:'supports',data:D.groups.map(g=>g.supports),backgroundColor:C.sup},
+ {label:'denies',data:D.groups.map(g=>g.denies),backgroundColor:C.den},
+ {label:'neutral / unclear',data:D.groups.map(g=>g.other),backgroundColor:C.oth}]},
+ options:{indexAxis:'y',scales:{x:{stacked:true},y:{stacked:true}}}});
+</script>
+{% endblock %}
