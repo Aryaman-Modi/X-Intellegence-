@@ -117,6 +117,7 @@ def daily_counts(s, topic_id: int) -> list[dict]:
 
 def top_groups(s, topic_id: int, n: int = 10) -> list[ClaimGroup]:
     gs = s.execute(select(ClaimGroup).where(ClaimGroup.topic_id == topic_id)).scalars().all()
+    gs = [g for g in gs if g.stats]  # groups get stats in the last step of a run; skip them until then
     return sorted(gs, key=lambda g: (-(g.stats or {}).get("n_posts", 0), -(g.stats or {}).get("engagement", 0)))[:n]
 
 
@@ -174,6 +175,7 @@ def home(request: Request, q: str = "", u: str = Depends(user), s=Depends(db)):
         ghits = s.execute(select(ClaimGroup, Topic).join(Topic, Topic.id == ClaimGroup.topic_id)
                           .where(or_(ClaimGroup.title.ilike(like), ClaimGroup.canonical_claim.ilike(like),
                                      ClaimGroup.summary.ilike(like)))).all()
+        ghits = [(g, t) for g, t in ghits if g.stats]
     else:
         ghits = []
     return templates.TemplateResponse(request, "home.html",
@@ -278,8 +280,12 @@ def claim_page(request: Request, gid: int, u: str = Depends(user), s=Depends(db)
         by_stance.setdefault(a.stance, []).append((p, a))
     posts_by_id = {p.id: (p, a) for p, a in rows}
     coord = [[posts_by_id[i] for i in cl if i in posts_by_id] for cl in (g.stats or {}).get("coordination", [])]
+    st = g.stats or {  # the run that created this claim has not finished (or was stopped)
+        "n_posts": len(rows), "n_authors": len({p.author_handle for p, _ in rows}),
+        "languages": Counter(a.language for _, a in rows), "n_languages": len({a.language for _, a in rows}),
+        "engagement": sum(p.engagement for p, _ in rows), "timeline": []}
     return templates.TemplateResponse(request, "claim.html", {
-        "g": g, "t": t, "rows": rows, "by_stance": by_stance, "coord": coord, "st": g.stats or {},
+        "g": g, "t": t, "rows": rows, "by_stance": by_stance, "coord": coord, "st": st,
         "earliest": rows[0] if rows else None, "user": u})
 
 

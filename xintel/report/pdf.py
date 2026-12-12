@@ -90,6 +90,7 @@ def build_context(slugs: list[str] | None) -> dict:
             rows = s.execute(select(Post, Analysis).join(Analysis, Analysis.post_id == Post.id)
                              .where(Analysis.topic_id == t.id)).all()
             groups = s.execute(select(ClaimGroup).where(ClaimGroup.topic_id == t.id)).scalars().all()
+            groups = [g for g in groups if g.stats]  # skip claims whose run has not finished
             groups = sorted(groups, key=lambda g: (-(g.stats or {}).get("n_posts", 0),
                                                    -(g.stats or {}).get("engagement", 0)))
             top = groups[:6]
