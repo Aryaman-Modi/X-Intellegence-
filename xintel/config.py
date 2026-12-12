@@ -41,7 +41,7 @@ LLM_RPM = int(os.getenv("LLM_RPM", "8"))  # free tier is ~10 requests/min; stay 
 EXTRACT_BATCH = int(os.getenv("EXTRACT_BATCH", "10"))
 GEMINI_REFINE_BUDGET = int(os.getenv("GEMINI_REFINE_BUDGET", "30"))  # posts per run re-read by Gemini
 GEMINI_SUMMARY_GROUPS = int(os.getenv("GEMINI_SUMMARY_GROUPS", "15"))  # biggest groups summarised per topic
-PROMPT_VERSION = "v4"
+PROMPT_VERSION = "v5"
 
 # --- Claim matching thresholds (local models) ---
 CAND_MIN = float(os.getenv("CAND_MIN", "0.80"))          # e5 cosine to consider a claim group a candidate

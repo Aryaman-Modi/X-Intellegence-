@@ -144,9 +144,12 @@ def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True)
 
 if __name__ == "__main__":
     os.environ["DATABASE_URL"] = f"sqlite:///{EVAL_DB.as_posix()}"
+    os.environ["DATABASE_URL_UNPOOLED"] = ""  # config prefers this one; it must never point the eval at Neon
+    from xintel.db import Base, engine
+    if engine.url.get_backend_name() != "sqlite" or "eval.db" not in str(engine.url.database):
+        sys.exit(f"Refusing to run: the eval would use {engine.url.get_backend_name()}, not data/eval.db")
     if "--keep" not in sys.argv:
         # fresh run, but keep the LLM cache so re-runs cost no API calls
-        from xintel.db import Base, engine
         Base.metadata.drop_all(engine, tables=[t for n, t in Base.metadata.tables.items() if n != "llm_cache"])
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     run_eval(Path(args[0]) if args else ROOT / "eval" / "gold.jsonl")

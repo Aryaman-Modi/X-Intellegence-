@@ -137,6 +137,10 @@ def analyze_topic(slug: str, limit: int | None = None, regroup: bool = False, re
           f"{local.stats['precise']} re-checked by the base model)")
 
 
+def _norm_claim(c: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (c or "").lower()).strip()
+
+
 def _refine(topic_id: int) -> None:
     from .extract import extract_batch
     with session_scope() as s:
@@ -150,14 +154,19 @@ def _refine(topic_id: int) -> None:
         if not rows:
             return
         groups = {g.id: g for g in s.execute(select(ClaimGroup).where(ClaimGroup.topic_id == topic_id)).scalars()}
-        hints = sorted({groups[a.group_id].canonical_claim for a, _ in rows})
-        B = config.EXTRACT_BATCH
+        # One claim per batch: Gemini's stance is only meaningful relative to the post's own group claim,
+        # so each batch carries just that claim and the stance is taken only if Gemini judged that claim.
+        by_group: dict[int, list] = {}
+        for r in rows:
+            by_group.setdefault(r[0].group_id, []).append(r)
+        batches = [(gid, rs[i:i + config.EXTRACT_BATCH]) for gid, rs in by_group.items()
+                   for i in range(0, len(rs), config.EXTRACT_BATCH)]
         n = 0
-        for start in range(0, len(rows), B):
-            chunk = rows[start:start + B]
+        for gid, chunk in batches:
+            claim = groups[gid].canonical_claim
             short = {f"p{i}": r for i, r in enumerate(chunk)}
             try:
-                res = extract_batch(topic.name, topic.description, hints, [(k, r[1].text) for k, r in short.items()])
+                res = extract_batch(topic.name, topic.description, [claim], [(k, r[1].text) for k, r in short.items()])
             except Exception as e:
                 print(f"    Gemini refinement skipped ({e})")
                 return
@@ -165,7 +174,8 @@ def _refine(topic_id: int) -> None:
                 ex = res.get(k)
                 if ex is None:
                     continue
-                if ex.has_claim and ex.stance in ("supports", "denies", "neutral"):
+                same_claim = _norm_claim(ex.claim) == _norm_claim(claim)
+                if ex.has_claim and same_claim and ex.stance in ("supports", "denies", "neutral"):
                     a.stance = ex.stance
                 if a.language_heuristic != "hi" and ex.language in ("en", "hi", "hinglish"):
                     a.language = ex.language

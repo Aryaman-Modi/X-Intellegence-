@@ -6,10 +6,11 @@
 e20-petrol:
   name: E20 Petrol
   description: Claims about 20% ethanol-blended petrol (E20) in India.
+  # Each hint is ONE affirmative assertion. Denials and fact-checks are stances on it, never hints.
   claim_hints:
-    - E20 petrol damages engines
-    - E20 petrol lowers mileage
-    - E20 petrol voids vehicle warranty or insurance
+    - E20 petrol damages vehicle engines
+    - E20 petrol reduces vehicle mileage
+    - Using E20 petrol voids vehicle warranty or insurance claims
   queries:
     - '"E20 petrol" -filter:retweets'
     - 'E20 (engine OR mileage OR warranty OR insurance) -filter:retweets'
@@ -23,9 +24,9 @@ upi-charges:
   name: UPI Charges
   description: Claims about new fees, taxes or limits on UPI payments in India.
   claim_hints:
-    - New fees or charges on UPI payments
-    - GST or tax on UPI transactions
-    - New UPI payment or transaction limits
+    - Customers now have to pay a fee or charge on UPI payments
+    - GST is charged on UPI transactions
+    - New limits have been imposed on UPI payment amounts
   queries:
     - '"UPI charges" -filter:retweets'
     - 'UPI (fee OR charge OR GST OR tax) -filter:retweets'
@@ -39,10 +40,8 @@ evm-voting:
   name: EVM and Voting
   description: Claims about electronic voting machines (EVMs) and vote counting in India.
   claim_hints:
-    - EVMs were tampered with or hacked
-    - Mismatch between votes cast and votes counted / VVPAT mismatch
-    - Election Commission officially denies EVM tampering
-    - Fact-checks of EVM claims
+    - EVMs were hacked or tampered with to change election results
+    - Votes counted did not match votes cast or VVPAT slips
   queries:
     - '"EVM tampering" -filter:retweets'
     - 'EVM (hack OR hacked OR rigged) -filter:retweets'
