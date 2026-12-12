@@ -126,6 +126,22 @@ For each cluster decide:
 Return only JSON: {"clusters": [{"id": "c1", "is_claim": true, "claim": "..."}]}"""
 
 
+def _duplicate_of(claim: str, v: np.ndarray, existing: list[ClaimGroup]) -> ClaimGroup | None:
+    """A new claim duplicates a known one if they are close in embedding space AND one entails the
+    other. Cosine alone cannot tell "E20 damages engines" from "E20 reduces mileage" (0.94)."""
+    near = [(float(np.dot(v, np.array(g.claim_vec))), g) for g in existing if g.claim_vec]
+    near = [(c, g) for c, g in near if c >= 0.88]
+    if not near:
+        return None
+    for c, g in sorted(near, key=lambda x: -x[0]):
+        if c >= 0.97:
+            return g
+        fwd, back = local.nli([(g.canonical_claim, claim), (claim, g.canonical_claim)], mode="precise")
+        if max(fwd[0], back[0]) >= 0.9:
+            return g
+    return None
+
+
 def discover(s, topic: Topic, texts: dict[str, str], engagement: dict[str, int], max_clusters: int = 40) -> int:
     pending = s.execute(select(Analysis).where(Analysis.topic_id == topic.id, Analysis.group_id.is_(None),
                                                Analysis.group_method == "")).scalars().all()
@@ -164,7 +180,8 @@ def discover(s, topic: Topic, texts: dict[str, str], engagement: dict[str, int],
         prompt = f"TOPIC: {topic.name} - {topic.description}\n\n" + "\n".join(body)
         try:
             data = llm.parse_json(llm.generate(NAME_SYSTEM, prompt, kind="name"))
-            by_id = {str(d.get("id")): d for d in data.get("clusters", []) if isinstance(d, dict)}
+            items = data if isinstance(data, list) else data.get("clusters", [])
+            by_id = {str(d.get("id")): d for d in items if isinstance(d, dict)}
         except Exception as e:
             print(f"    cluster naming failed ({e}); clusters stay ungrouped")
             continue
@@ -183,8 +200,8 @@ def discover(s, topic: Topic, texts: dict[str, str], engagement: dict[str, int],
         if new_claims:
             vecs = local.embed(new_claims)
             for claim, v in zip(new_claims, vecs):
-                if existing and max(float(np.dot(v, np.array(g.claim_vec))) for g in existing if g.claim_vec) >= 0.95:
-                    continue  # same claim already known; step 1 will match it
+                if _duplicate_of(claim, v, existing):
+                    continue  # same claim already known; matching will put its posts there
                 g = ClaimGroup(topic_id=topic.id, canonical_claim=claim, claim_vec=[round(float(x), 6) for x in v],
                                centroid=[round(float(x), 6) for x in v], title=claim[:200], origin="discovered")
                 s.add(g)

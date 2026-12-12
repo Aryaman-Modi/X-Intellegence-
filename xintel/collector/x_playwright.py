@@ -11,6 +11,7 @@ How it works:
 from __future__ import annotations
 
 import random
+import re
 import time
 import urllib.parse
 from datetime import datetime
@@ -180,6 +181,17 @@ _OTHER_LANGS = {"ml", "ta", "te", "kn", "bn", "mr", "gu", "pa", "ur", "or", "ne"
                 "pt", "ja", "ko", "zh", "ru", "it", "id", "tr", "fa", "th"}
 
 
+_SHOW_MORE = re.compile(r"\s*(Show more|और दिखाएं|Show translation)\s*$")
+
+
+def strip_show_more(text: str) -> str:
+    """Search results truncate long posts; the button label ends up in innerText."""
+    prev = None
+    while prev != text:
+        prev, text = text, _SHOW_MORE.sub("", text)
+    return text
+
+
 def _snowflake_time(tweet_id: str) -> datetime:
     """X ids are snowflakes: the top bits are milliseconds since 2010-11-04 (exact post time, UTC)."""
     ms = (int(tweet_id) >> 22) + 1288834974657
@@ -197,7 +209,7 @@ def _from_dom(page) -> list[dict]:
                 created = datetime.fromisoformat(d["time"].replace("Z", "+00:00")).replace(tzinfo=None)
             except ValueError:
                 pass
-        out.append({"id": d["id"], "text": d["text"], "author_handle": d["handle"], "author_name": d["name"],
+        out.append({"id": d["id"], "text": strip_show_more(d["text"]), "author_handle": d["handle"], "author_name": d["name"],
                     "author_id": "", "author_followers": 0, "created_at": created,
                     "url": f"https://x.com/{d['handle']}/status/{d['id']}", "lang_x": d["lang"],
                     "likes": d["likes"], "reposts": d["reposts"], "replies": d["replies"], "quotes": 0,

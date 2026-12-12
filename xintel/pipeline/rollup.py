@@ -156,7 +156,8 @@ def rollup_topic(s, topic: Topic, summarize: bool = True) -> None:
         try:
             data = llm.parse_json(llm.generate(SUM_SYSTEM, "\n".join(parts), model=config.LLM_SUMMARY_MODEL,
                                                kind="summary"))
-            by_id = {str(d.get("id")): d for d in data.get("groups", []) if isinstance(d, dict)}
+            items = data if isinstance(data, list) else data.get("groups", [])  # lite models may omit the wrapper
+            by_id = {str(d.get("id")): d for d in items if isinstance(d, dict)}
         except Exception as e:
             print(f"    summary failed ({e}); keeping claim text as title")
             by_id = {}

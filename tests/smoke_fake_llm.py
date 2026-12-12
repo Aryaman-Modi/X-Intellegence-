@@ -14,7 +14,12 @@ DB = ROOT / "data" / "smoke.db"
 if DB.exists():
     DB.unlink()
 os.environ["DATABASE_URL"] = f"sqlite:///{DB.as_posix()}"
+os.environ["DATABASE_URL_UNPOOLED"] = ""  # config prefers this one; never let the smoke test reach Neon
 
+from xintel import config  # noqa: E402
+
+if not config.DATABASE_URL.startswith("sqlite") or "smoke.db" not in config.DATABASE_URL:
+    sys.exit(f"Refusing to run: smoke test would not use data/smoke.db")
 from xintel.pipeline import llm  # noqa: E402
 
 GOLD = {g["text"]: g for g in map(json.loads, (ROOT / "eval/gold.jsonl").read_text(encoding="utf-8").splitlines())}
@@ -63,7 +68,7 @@ llm.embed = fake_embed
 
 from eval.evaluate import run_eval  # noqa: E402
 
-run_eval(ROOT / "eval/gold.jsonl")
+run_eval(ROOT / "eval/gold.jsonl", write=False)
 
 from fastapi.testclient import TestClient  # noqa: E402
 from xintel.web import app as webapp  # noqa: E402

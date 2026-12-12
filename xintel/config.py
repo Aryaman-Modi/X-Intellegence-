@@ -17,7 +17,9 @@ def _db_url() -> str:
     # Local batch jobs (collect/analyze) prefer Neon's direct connection: long CPU-bound steps keep a
     # transaction open, and only a direct connection accepts the setting that allows that (see db.py).
     # The web app on Render has only DATABASE_URL (pooled).
-    url = (os.getenv("DATABASE_URL_UNPOOLED") or os.getenv("DATABASE_URL", "")).strip()
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url.startswith("sqlite"):  # a script that points DATABASE_URL at SQLite must stay on SQLite
+        url = (os.getenv("DATABASE_URL_UNPOOLED") or url).strip()
     if not url:
         return f"sqlite:///{(DATA_DIR / 'xintel.db').as_posix()}"
     # Neon gives postgres:// or postgresql:// URLs; use the psycopg3 driver.

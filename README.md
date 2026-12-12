@@ -8,14 +8,41 @@ This app collects public X posts on a topic and finds the claims inside them. It
  │ config/topics.yaml / "Add topic" form      │         │ Neon Postgres                │
  │        │                                   │ upsert  │  topics · posts · analyses   │
  │  xintel collect ── Playwright (your own X  │────────▶│  claim_groups · llm_cache    │
- │        │           login, SearchTimeline)  │         └──────────────┬───────────────┘
- │  xintel analyze ── Gemini (extract, judge, │  writes                │ SQL
- │        │           summarise) + embeddings │────────▶ ┌────────────▼───────────────┐
+ │        │           login, tweet cards)     │         └──────────────┬───────────────┘
+ │  xintel analyze ── local e5 + NLI per post;│  writes                │ SQL
+ │        │   Gemini for names + summaries    │────────▶ ┌────────────▼───────────────┐
  │        └── LLM cache (same DB)             │          │ Render: FastAPI + Jinja     │
  └────────────────────────────────────────────┘          │ dashboard · claim pages ·   │
                                                          │ PDF (WeasyPrint + Noto Deva)│
                                                          └─────────────────────────────┘
 ```
+
+## Results (12 Dec 2026)
+
+**Live app:** https://x-claim-intel.onrender.com (login required; credentials are shared separately). The free instance sleeps when idle, so the first load can take about a minute.
+
+| Topic | Posts | Languages (en / hi / hinglish) | Posts in a claim | Claim groups | Supporting / denying |
+|---|---|---|---|---|---|
+| E20 Petrol | 386 | 289 / 51 / 46 | 210 | 4 | 149 / 58 |
+| UPI Charges | 399 | 313 / 23 / 63 | 232 | 4 | 138 / 94 |
+| EVM and Voting | 362 | 236 / 61 / 65 | 119 | 3 | 73 / 45 |
+
+Posts with no checkable claim about the topic (jokes, chatter, off-topic search hits) stay ungrouped.
+
+**Sample report:** [`reports/sample-report.pdf`](reports/sample-report.pdf) covers all three topics, with Hindi rendered in Noto Devanagari.
+
+**Accuracy** on the 37-post hand-labelled gold set ([`eval/results.md`](eval/results.md)):
+
+| Metric | Score |
+|---|---|
+| Language | 100% |
+| Stance accuracy | 86% |
+| Grouping B-cubed F1 (precision / recall) | 0.82 (0.87 / 0.78) |
+| No-claim posts left ungrouped | 3 of 4 |
+| Evidence quotes verified in code | 91% |
+| ATM example from the brief | all 5 checks pass |
+
+Stance macro-F1 is 0.60. The gold set has one *neutral* post, so that one class swings the macro average.
 
 ## Setup (collector machine, Windows/macOS/Linux)
 
@@ -105,6 +132,8 @@ If one model's quota runs out, the call falls back to the other model. If both f
 - the share of evidence quotes verified in code
 - pass/fail checks for the ATM example
 
+The evaluator and the smoke test refuse to run unless they are on their own SQLite file, so they can never touch the hosted database.
+
 `tests/smoke_fake_llm.py` runs the whole pipeline, the web pages and the PDF with a fake LLM, so it needs no API key.
 
 ## Code map
@@ -120,6 +149,7 @@ If one model's quota runs out, the call falls back to the other model. If both f
 | `config/topics.yaml` | topics, queries, claim hints |
 
 ## Limitations
+- Search results show long posts cut off ("Show more"). The collector stores the visible part and strips the button label, so very long posts are analysed on their first few hundred characters.
 - X search returns a sample, not every post. Volumes reflect search ranking and how far the collector scrolled, and old posts are under-represented.
 - Collection uses a personal X session through the web UI. X can rate-limit the account or change its GraphQL format; the parser walks the payload generically to reduce breakage. This may conflict with X's terms; use a low volume.
 - Local models need about 2 GB of disk and run on the CPU. On the laptop used here, about 400 posts take 15–25 minutes to analyse. The NLI models are weaker on Hinglish than on English or Hindi, which is why unsure pairs go to the larger model and Gemini re-reads the highest-impact posts.

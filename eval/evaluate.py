@@ -47,7 +47,7 @@ def pairwise(gold, pred):
     return P, R, _f1(P, R)
 
 
-def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True) -> str:
+def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True, write: bool = True) -> str:
     gold = [json.loads(l) for l in gold_path.read_text(encoding="utf-8").splitlines() if l.strip()]
     from sqlalchemy import select
     from xintel.collector.store import upsert_posts
@@ -137,7 +137,8 @@ def run_eval(gold_path: Path = ROOT / "eval" / "gold.jsonl", fresh: bool = True)
         r = res[g["id"]]
         md.append(f"| {g['id']} | {g['language']}→{r[0]} | {g['stance']}→{r[1]} | {g['group']} | {r[2] or '-'} |")
     out = "\n".join(md) + "\n"
-    (ROOT / "eval" / "results.md").write_text(out, encoding="utf-8")
+    if write:  # the smoke test (fake LLM) must not overwrite the real results
+        (ROOT / "eval" / "results.md").write_text(out, encoding="utf-8")
     print(out)
     return out
 
