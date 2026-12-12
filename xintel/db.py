@@ -132,6 +132,29 @@ class LLMCache(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Job(Base):
+    """A collect + analyse request made from the web app; run by `xintel worker` on the collector machine."""
+    __tablename__ = "jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued|running|done|failed
+    per_query: Mapped[int] = mapped_column(Integer, default=20)
+    stage: Mapped[str] = mapped_column(String(200), default="")
+    log: Mapped[str] = mapped_column(Text, default="")
+    requested_by: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class WorkerBeat(Base):
+    """Last time the collector worker checked in, so the web app can say whether it is online."""
+    __tablename__ = "worker_beat"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String(100), default="")
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 if config.DATABASE_URL.startswith("sqlite"):
     _connect_args = {"check_same_thread": False, "timeout": 2}
 elif os.getenv("DATABASE_URL_UNPOOLED"):

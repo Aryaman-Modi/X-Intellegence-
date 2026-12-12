@@ -37,7 +37,8 @@
 <label>X search queries (one per line)<textarea name="queries" required placeholder='"fuel price" hike -filter:retweets'></textarea></label>
 <label>Claims to look for (optional, one per line)<textarea name="hints"></textarea></label>
 </div>
-<button>Create topic</button>
-<span class="small muted">Then on the collector machine: <code>python -m xintel run --topic &lt;slug&gt;</code></span>
+<label class="small">Posts per query <input name="per_query" type="number" value="20" min="5" max="60" style="width:60px;padding:4px"></label>
+<button>Create topic and collect</button>
+<span class="small muted">The collector machine picks the job up within a few seconds and the topic page shows its progress.</span>
 </form>
 {% endblock %}

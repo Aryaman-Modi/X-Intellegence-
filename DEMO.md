@@ -32,16 +32,20 @@ Before recording, open https://x-claim-intel.onrender.com once and wait for it t
 
 ## Review call: collect a new topic live
 
-On the laptop, in the project folder:
+**Before the call**, start the collector worker on the laptop, in the project folder, and leave the window open:
 
 ```powershell
-.\.venv\Scripts\python.exe -m xintel collect --topic <slug> --per-query 20
-.\.venv\Scripts\python.exe -m xintel analyze --topic <slug>
+.\.venv\Scripts\python.exe -m xintel worker
 ```
 
-1. In the web app, use **Add a topic** (name, description, 3–5 search queries such as `"petrol price" hike -filter:retweets`, and optional claims to look for). Or add it to `config/topics.yaml` and run `xintel topics sync`.
-2. Run the two commands above. Edge opens with the saved X login. Collection takes about 1 minute per query, and analysis of about 150 posts takes about 5–8 minutes on this laptop. Refresh the dashboard afterwards.
-3. Keep the queries few (3–4) and `--per-query` small (15–20) so it finishes during the call.
+The hosted app has no X login, so it cannot search X itself. A click in the web app queues a job in Neon; this worker (on the laptop, with the saved X login) picks it up within about 5 seconds, runs collect + analyse, and streams its log back to the topic page.
+
+1. In the web app, fill **Add a topic** (name, description, 3–4 search queries such as `"petrol price" hike -filter:retweets`, optional claims to look for, posts per query 15–20) and click **Create topic and collect**.
+2. The topic page shows "Collector machine: online", then the job status and live log. Edge opens on the laptop with the saved X login. Collection takes about 1 minute per query, analysis of about 150 posts about 5–8 minutes. The page reloads itself when the job finishes.
+3. **Collect & analyse now** on any topic page re-runs collection for that topic (re-runs never duplicate posts).
+4. If the page says the collector is offline, the worker window was closed: start it again. A job left half-done by a closed worker is marked failed when the worker restarts; click the button again.
+
+Manual fallback, same result: `xintel collect --topic <slug> --per-query 20`, then `xintel analyze --topic <slug>`.
 
 ## Review call: small live changes that are easy to show
 

@@ -4,6 +4,51 @@
 <div style="display:flex;align-items:center;gap:12px"><h1 style="flex:1">{{ t.name }}</h1>
 <a class="btn" href="/topic/{{ t.slug }}/report.pdf">Download PDF report</a></div>
 <p class="muted">{{ t.description }}</p>
+
+<div class="card" id="jobcard" style="margin-bottom:14px">
+{% set active = job and job.status in ("queued", "running") %}
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<div style="flex:1">
+<b>Collection:</b>
+<span id="jobstatus">{% if not job %}not run from the web yet{% elif job.status == "queued" %}queued, waiting for the collector{% elif job.status == "running" %}running{% elif job.status == "done" %}finished{% else %}failed{% endif %}</span>
+<span id="jobstage" class="muted">{% if job and job.stage %} · {{ job.stage }}{% endif %}</span><br>
+<span class="small muted">Collector machine:
+<span id="workerstate">{% if worker_online %}online{% elif worker_seen is not none %}offline (last seen {{ worker_seen // 60 }} min ago){% else %}never connected{% endif %}</span>.
+It searches X with a logged-in browser, then analyses the posts.</span>
+</div>
+{% if not active %}
+<form method="post" action="/topic/{{ t.slug }}/collect" style="margin:0">
+<label class="small">Posts per query <input name="per_query" type="number" value="20" min="5" max="60" style="width:60px;padding:4px"></label>
+<button>Collect &amp; analyse now</button>
+</form>
+{% endif %}
+</div>
+<pre id="joblog" class="small" style="max-height:220px;overflow:auto;white-space:pre-wrap;margin:8px 0 0;{% if not job or not job.log %}display:none{% endif %}">{{ job.log[-4000:] if job else "" }}</pre>
+</div>
+{% if active %}
+<script>
+(function () {
+  const names = {queued: "queued, waiting for the collector", running: "running", done: "finished", failed: "failed"};
+  async function tick() {
+    try {
+      const r = await fetch("/topic/{{ t.slug }}/job", {cache: "no-store"});
+      const d = await r.json();
+      const j = d.job;
+      if (j) {
+        document.getElementById("jobstatus").textContent = names[j.status] || j.status;
+        document.getElementById("jobstage").textContent = j.stage ? " · " + j.stage : "";
+        const log = document.getElementById("joblog");
+        if (j.log) { log.style.display = ""; log.textContent = j.log; log.scrollTop = log.scrollHeight; }
+        if (j.status === "done" || j.status === "failed") { setTimeout(() => location.reload(), 1500); return; }
+      }
+      document.getElementById("workerstate").textContent = d.worker_online ? "online" : "offline";
+    } catch (e) {}
+    setTimeout(tick, 4000);
+  }
+  setTimeout(tick, 2000);
+})();
+</script>
+{% endif %}
 {% if t.summary %}<div class="card"><b>Executive summary.</b> {{ t.summary }}</div>{% endif %}
 
 <div class="grid g4" style="margin-top:14px">

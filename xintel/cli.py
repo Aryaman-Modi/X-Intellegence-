@@ -82,6 +82,9 @@ def main(argv=None):
     rep = sub.add_parser("report", help="write the PDF report")
     rep.add_argument("--topic", action="append", help="topic slug (repeatable); default all")
     rep.add_argument("--out", type=Path, default=Path("reports/report.pdf"))
+    w = sub.add_parser("worker", help="run collect + analyse jobs queued from the web app (keep it running)")
+    w.add_argument("--headless", action="store_true")
+    w.add_argument("--once", action="store_true", help="run queued jobs, then exit")
     sub.add_parser("status", help="counts per topic")
     sub.add_parser("hash-password", help="make APP_PASSWORD_HASH for the web login")
     ev = sub.add_parser("eval", help="run accuracy evaluation on the labelled set")
@@ -124,6 +127,12 @@ def main(argv=None):
         from .report.pdf import write_report
         out = write_report(args.topic, args.out)
         print("Wrote", out)
+    elif args.cmd == "worker":
+        from .worker import main as worker_main
+        try:
+            worker_main(headless=args.headless, once=args.once)
+        except KeyboardInterrupt:
+            print("Worker stopped.")
     elif args.cmd == "status":
         cmd_status(args)
     elif args.cmd == "hash-password":

@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import config
-from ..db import Analysis, ClaimGroup, Post, SessionLocal, Topic, TopicPost, init_db
+from ..db import Analysis, ClaimGroup, Job, Post, SessionLocal, Topic, TopicPost, WorkerBeat, init_db, utcnow
 
 HERE = Path(__file__).parent
 app = FastAPI(title="X Claim Intelligence", docs_url=None, redoc_url=None)
@@ -182,15 +182,53 @@ def home(request: Request, q: str = "", u: str = Depends(user), s=Depends(db)):
 
 @app.post("/topics/new")
 def new_topic(request: Request, name: str = Form(...), queries: str = Form(...), hints: str = Form(""),
-              description: str = Form(""), u: str = Depends(user), s=Depends(db)):
+              description: str = Form(""), per_query: int = Form(20), u: str = Depends(user), s=Depends(db)):
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60] or "topic"
     if s.scalar(select(Topic).where(Topic.slug == slug)):
         raise HTTPException(400, f"Topic {slug} already exists")
-    s.add(Topic(slug=slug, name=name, description=description,
-                queries=[l.strip() for l in queries.splitlines() if l.strip()],
-                claim_hints=[l.strip() for l in hints.splitlines() if l.strip()]))
+    t = Topic(slug=slug, name=name, description=description,
+              queries=[l.strip() for l in queries.splitlines() if l.strip()][:8],
+              claim_hints=[l.strip() for l in hints.splitlines() if l.strip()][:8])
+    s.add(t)
+    s.flush()
+    s.add(Job(topic_id=t.id, per_query=max(5, min(per_query, 60)), requested_by=u))
     s.commit()
     return RedirectResponse(f"/topic/{slug}", status_code=303)
+
+
+def active_job(s, topic_id: int) -> Job | None:
+    return s.scalar(select(Job).where(Job.topic_id == topic_id, Job.status.in_(["queued", "running"]))
+                    .order_by(Job.id.desc()))
+
+
+def worker_online(s) -> tuple[bool, int | None]:
+    beat = s.get(WorkerBeat, 1)
+    if not beat:
+        return False, None
+    age = int((utcnow() - beat.seen_at).total_seconds())
+    return age < 60, age
+
+
+@app.post("/topic/{slug}/collect")
+def collect_now(slug: str, per_query: int = Form(20), u: str = Depends(user), s=Depends(db)):
+    t = s.scalar(select(Topic).where(Topic.slug == slug))
+    if not t:
+        raise HTTPException(404)
+    if not active_job(s, t.id):
+        s.add(Job(topic_id=t.id, per_query=max(5, min(per_query, 60)), requested_by=u))
+        s.commit()
+    return RedirectResponse(f"/topic/{slug}", status_code=303)
+
+
+@app.get("/topic/{slug}/job")
+def job_status(slug: str, u: str = Depends(user), s=Depends(db)):
+    t = s.scalar(select(Topic).where(Topic.slug == slug))
+    if not t:
+        raise HTTPException(404)
+    j = s.scalar(select(Job).where(Job.topic_id == t.id).order_by(Job.id.desc()))
+    online, age = worker_online(s)
+    return {"worker_online": online, "worker_seen_s": age,
+            "job": None if not j else {"id": j.id, "status": j.status, "stage": j.stage, "log": j.log[-4000:]}}
 
 
 @app.get("/topic/{slug}", response_class=HTMLResponse)
@@ -208,6 +246,8 @@ def topic_page(request: Request, slug: str, q: str = "", lang: str = "", stance:
                      .where(Analysis.topic_id == t.id, Analysis.risk_level == "high")
                      .order_by((Post.likes + Post.reposts).desc()).limit(15)).all()
     groups = top_groups(s, t.id, 12)
+    job = s.scalar(select(Job).where(Job.topic_id == t.id).order_by(Job.id.desc()))
+    online, seen = worker_online(s)
     chart = {
         "daily": daily_counts(s, t.id),
         "languages": {LANG_NAMES.get(k, k): v for k, v in ov["languages"].items()},
@@ -221,6 +261,7 @@ def topic_page(request: Request, slug: str, q: str = "", lang: str = "", stance:
     return templates.TemplateResponse(request, "topic.html", {
         "t": t, "ov": ov, "rows": rows, "total": total, "page": page, "pages": max(1, -(-total // per)),
         "high": high, "groups": groups, "chart": chart, "user": u,
+        "job": job, "worker_online": online, "worker_seen": seen,
         "f": {"q": q, "lang": lang, "stance": stance, "risk": risk, "group": group}})
 
 

@@ -61,7 +61,9 @@ copy .env.example .env      # then fill in GEMINI_API_KEY (and DATABASE_URL for 
 To run the web app locally, use `uvicorn xintel.web.app:app --reload`. The login comes from `APP_USERNAME` and `APP_PASSWORD_HASH`; make the hash with `python -m xintel hash-password`.
 
 ### New topic (as in the review call)
-Add a block to `config/topics.yaml` and run `python -m xintel topics sync`, or use the **Add a topic** form on the home page. Then:
+**From the web app:** keep `python -m xintel worker` running on the collector machine (the one with the X login). **Create topic and collect** on the home page, or **Collect & analyse now** on a topic page, queues a job in the database; the worker picks it up within about 5 seconds, runs collect + analyse, and the topic page shows its status and live log. The hosted app cannot search X itself, because the X login stays on the collector machine.
+
+**From the command line:** add a block to `config/topics.yaml` and run `python -m xintel topics sync` (or use the form), then:
 ```powershell
 .\.venv\Scripts\python -m xintel run --topic <slug>
 ```
