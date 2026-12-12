@@ -44,6 +44,57 @@ Posts with no checkable claim about the topic (jokes, chatter, off-topic search 
 
 Stance macro-F1 is 0.60. The gold set has one *neutral* post, so that one class swings the macro average.
 
+## Set up your own copy (for other users)
+
+Each person runs their own copy with their own free accounts. Your data, login and Gemini limit stay separate from everyone else's. Allow about 30 minutes, plus download time for the AI models (a few GB).
+
+**What you need**
+- A computer with Python 3.12 or newer, Git, Microsoft Edge or Chrome, and at least 8 GB of memory. Close other large apps while it analyses.
+- An X account, a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), and free [Neon](https://neon.com), [Render](https://render.com) and GitHub accounts.
+
+**1. Get the code and install it** (PowerShell, in the project folder)
+```powershell
+git clone <your copy of this repo>
+cd <the folder it created>
+python -m venv .venv
+.\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python -m pip install -r requirements-collector.txt
+copy .env.example .env
+```
+
+**2. Create the database.** In Neon, create a project and copy both connection strings: *pooled* and *direct*.
+
+**3. Fill in `.env`.** Never commit this file.
+
+| Setting | Value |
+|---|---|
+| `GEMINI_API_KEY` | your Gemini key |
+| `DATABASE_URL` | Neon pooled connection string |
+| `DATABASE_URL_UNPOOLED` | Neon direct connection string (long analysis runs need it) |
+| `APP_USERNAME` | the name you want to sign in with |
+| `APP_PASSWORD_HASH` | output of `.\.venv\Scripts\python -m xintel hash-password` |
+
+**4. Create the tables and sign in to X once**
+```powershell
+.\.venv\Scripts\python -m xintel init
+.\.venv\Scripts\python -m xintel login
+```
+
+**5. Put the web app online.** Push your copy to a private GitHub repo. On Render choose **New → Blueprint**, pick the repo, and enter `DATABASE_URL`, `APP_USERNAME` and `APP_PASSWORD_HASH` (the same values as in `.env`).
+
+**6. Collect posts.** Keep the worker running on your computer, then click **Create topic and collect** in the web app:
+```powershell
+.\.venv\Scripts\python -m xintel worker
+```
+
+The web app, search and PDF reports work online at any time. Your computer only has to be on, with the worker running, while **new** posts are being collected and analysed. This is because the X login and the local AI models are on your computer, not on Render.
+
+**If something goes wrong**
+- *Collector machine: offline* on a topic page: the worker is not running. Start it again.
+- *The paging file is too small*: the computer ran out of memory. Close other apps and click **Collect & analyse now** again.
+- *Not logged in to X*: run `xintel login` again.
+- The first page load can take about a minute, because Render's free plan sleeps when idle.
+
 ## Setup (collector machine, Windows/macOS/Linux)
 
 ```powershell
