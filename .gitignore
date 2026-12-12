@@ -7,3 +7,4 @@ reports/*.pdf
 !reports/sample-report.pdf
 .neon
 node_modules/
+reports/*.mp4

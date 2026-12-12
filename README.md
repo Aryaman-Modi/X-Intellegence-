@@ -144,7 +144,9 @@ The pipeline is **hybrid** so that volume never depends on Gemini's rate limits.
 | Claim-group title, summary, risk, human-verification flag, entities | Gemini `gemini-3.8-flash` | the `GEMINI_SUMMARY_GROUPS` biggest groups (default 15), 6 per call, only when a group changed |
 | Topic executive summary (dashboard + PDF) | Gemini `gemini-3.8-flash` | 1 per topic per run |
 
-If one model's quota runs out, the call falls back to the other model. If both fail, the pipeline keeps the local results.
+Both models are settings (`LLM_MODEL`, `LLM_SUMMARY_MODEL`). The collector currently uses `gemini-3.1-flash-lite` for both, because it replies much faster on the free tier.
+
+If two different models are set and one model's quota runs out, the call falls back to the other model. If both fail, the pipeline keeps the local results.
 
 1. **Local per-post work:**
    - **Language:** a script and word-list heuristic (Devanagari → Hindi; common romanised-Hindi words → Hinglish).
