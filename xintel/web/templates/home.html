@@ -1,13 +1,15 @@
 {% extends "base.html" %}
-{% block body %}
+{% block hero %}<div class="hero"><div class="wrap">
 <h1>Topics</h1>
-<p class="muted">Each topic is collected from X on the collector machine, analysed with an LLM, and grouped into claims by meaning.</p>
+<p>Each topic is collected from X on the collector machine, analysed with an LLM, and grouped into claims by meaning.</p>
+</div></div>{% endblock %}
+{% block body %}
 <div class="grid g3">
 {% for t, ov in cards %}
-<a class="card" href="/topic/{{ t.slug }}" style="color:inherit">
-  <div style="font-weight:700;font-size:17px">{{ t.name }}</div>
+<a class="card" href="/topic/{{ t.slug }}">
+  <div class="name">{{ t.name }}</div>
   <div class="muted small">{{ t.description }}</div>
-  <div class="grid g3" style="margin-top:10px">
+  <div class="kpis">
     <div class="kpi"><div class="v">{{ ov.n_posts }}</div><div class="l">posts</div></div>
     <div class="kpi"><div class="v">{{ ov.n_groups }}</div><div class="l">claim groups</div></div>
     <div class="kpi"><div class="v">{{ ov.n_high }}</div><div class="l">high-risk posts</div></div>
@@ -19,26 +21,26 @@
 
 {% if q %}
 <h2>Claim groups matching “{{ q }}”</h2>
-{% if ghits %}<table><tr><th>Claim</th><th>Topic</th><th>Posts</th><th>Risk</th></tr>
+{% if ghits %}<div class="tbl"><table><tr><th>Claim</th><th>Topic</th><th>Posts</th><th>Risk</th></tr>
 {% for g, t in ghits %}<tr><td><a href="/claim/{{ g.id }}">{{ g.title }}</a></td><td>{{ t.name }}</td><td>{{ g.stats.n_posts }}</td><td><span class="pill r-{{ g.risk_level }}">{{ g.risk_level }}</span></td></tr>{% endfor %}
-</table>{% else %}<p class="muted">None.</p>{% endif %}
+</table></div>{% else %}<p class="muted">None.</p>{% endif %}
 <h2>Posts matching “{{ q }}”</h2>
-{% if hits %}<table><tr><th>Post</th><th>Topic</th><th>Claim / stance</th></tr>
+{% if hits %}<div class="tbl"><table><tr><th>Post</th><th>Topic</th><th>Claim / stance</th></tr>
 {% for p, a, t in hits %}<tr><td class="text">{{ p.text }}<div class="small muted">@{{ p.author_handle }} · {{ p.created_at.strftime('%d %b %Y') }} · <a href="{{ p.url }}" target="_blank">open</a></div></td>
 <td>{{ t.name }}</td><td>{% if a.group_id %}<a href="/claim/{{ a.group_id }}">{{ a.claim_text }}</a>{% else %}{{ a.claim_text or '—' }}{% endif %} <span class="pill s-{{ a.stance }}">{{ a.stance }}</span></td></tr>{% endfor %}
-</table>{% else %}<p class="muted">None.</p>{% endif %}
+</table></div>{% else %}<p class="muted">None.</p>{% endif %}
 {% endif %}
 
 <h2>Add a topic</h2>
-<form class="card" method="post" action="/topics/new">
+<form class="card addform" method="post" action="/topics/new">
 <div class="grid g2">
-<label>Name<br><input name="name" required style="width:100%;padding:7px"></label>
-<label>Description<br><input name="description" style="width:100%;padding:7px"></label>
+<label>Name<br><input name="name" required></label>
+<label>Description<br><input name="description"></label>
 <label>X search queries (one per line)<textarea name="queries" required placeholder='"fuel price" hike -filter:retweets'></textarea></label>
 <label>Claims to look for (optional, one per line)<textarea name="hints"></textarea></label>
 </div>
-<label class="small">Posts per query <input name="per_query" type="number" value="20" min="5" max="60" style="width:60px;padding:4px"></label>
+<div class="go"><label class="small">Posts per query <input name="per_query" type="number" value="20" min="5" max="60"></label>
 <button>Create topic and collect</button>
-<span class="small muted">The collector machine picks the job up within a few seconds and the topic page shows its progress.</span>
+<span class="small muted">The collector machine picks the job up within a few seconds and the topic page shows its progress.</span></div>
 </form>
 {% endblock %}

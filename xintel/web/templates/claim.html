@@ -9,23 +9,25 @@
 · grouped by {{ a.group_method }}{% if a.group_method != 'new' %} (similarity {{ '%.2f'|format(a.group_similarity) }}){% endif %}</div>
 </div>
 {%- endmacro %}
-{% block body %}
-<p class="small"><a href="/topic/{{ t.slug }}">← {{ t.name }}</a></p>
+{% block hero %}<div class="hero"><div class="wrap">
+<p class="back"><a href="/topic/{{ t.slug }}">← {{ t.name }}</a></p>
 <h1>{{ g.title }}</h1>
-<p class="muted">Canonical claim: “{{ g.canonical_claim }}”</p>
+<p>Canonical claim: “{{ g.canonical_claim }}”</p>
+</div></div>{% endblock %}
+{% block body %}
 <div class="card">{{ g.summary }}</div>
 {% if g.needs_human_verification %}<p class="flag"><b>Needs human verification.</b> {{ g.risk_reason }} This app does not decide whether the claim is true.</p>{% endif %}
 
-<div class="grid g4" style="margin-top:14px">
+<div class="grid g4 mt">
 <div class="card kpi"><div class="v">{{ st.n_posts }}</div><div class="l">posts</div></div>
 <div class="card kpi"><div class="v">{{ st.n_authors }}</div><div class="l">authors</div></div>
 <div class="card kpi"><div class="v">{{ st.n_languages }}</div><div class="l">languages: {% for k,v in st.languages.items() %}{{ LANG_NAMES.get(k,k) }} {{v}} {% endfor %}</div></div>
 <div class="card kpi"><div class="v">{{ "{:,}".format(st.engagement) }}</div><div class="l">total engagement (likes+reposts+replies+quotes)</div></div>
 </div>
-<div class="grid g2" style="margin-top:14px">
-<div class="card"><b>How it spread</b> <span class="small muted">posts per day by stance, line = cumulative</span><canvas id="cTime"></canvas></div>
+<div class="grid g2 mt">
+<div class="card"><b>How it spread</b> <span class="small muted">posts per day by stance, line = cumulative</span><div class="chart tall"><canvas id="cTime"></canvas></div></div>
 <div class="card"><b>Risk:</b> <span class="pill r-{{ g.risk_level }}">{{ g.risk_level }}</span> {{ g.risk_reason }}
-{% if earliest %}<h3 style="margin-bottom:4px">Earliest collected post</h3>{{ post(earliest[0], earliest[1]) }}{% endif %}</div>
+{% if earliest %}<h3>Earliest collected post</h3>{{ post(earliest[0], earliest[1]) }}{% endif %}</div>
 </div>
 
 {% if coord %}
@@ -50,7 +52,7 @@ new Chart(cTime,{data:{labels:T.map(x=>x.date),datasets:[
  {type:'bar',label:'supports',data:T.map(x=>x.supports),backgroundColor:C.sup,stack:'s'},
  {type:'bar',label:'denies',data:T.map(x=>x.denies),backgroundColor:C.den,stack:'s'},
  {type:'bar',label:'neutral / unclear',data:T.map(x=>x.other),backgroundColor:C.oth,stack:'s'},
- {type:'line',label:'cumulative',data:T.map(x=>x.cumulative),borderColor:'#111827',yAxisID:'y2',tension:.2}]},
+ {type:'line',label:'cumulative',data:T.map(x=>x.cumulative),borderColor:'#0b3f6b',yAxisID:'y2',tension:.2}]},
  options:{scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true},y2:{position:'right',beginAtZero:true,grid:{display:false}}}}});
 </script>
 {% endblock %}
